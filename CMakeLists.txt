@@ -7,6 +7,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Find Qt packages
 find_package(Qt5 REQUIRED COMPONENTS Core Widgets)
 
+# Enable automatic MOC, UIC, and RCC processing
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
+
 # Add the executable
 add_executable(${PROJECT_NAME}
     src/main.cpp
