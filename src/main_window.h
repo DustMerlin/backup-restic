@@ -5,6 +5,8 @@
 #include <QScopedPointer>
 #include <QSharedPointer>
 
+#include "interfaces/backup_backend.h"
+
 QT_BEGIN_NAMESPACE
 class QAction;
 class QToolBar;
