@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Find Qt packages
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt5 REQUIRED COMPONENTS Core Widgets)
 
 # Add the executable
 add_executable(${PROJECT_NAME}
@@ -21,8 +21,8 @@ add_executable(${PROJECT_NAME}
 
 # Link Qt libraries
 target_link_libraries(${PROJECT_NAME} 
-    Qt6::Core
-    Qt6::Widgets
+    Qt5::Core
+    Qt5::Widgets
 )
 
 # Include directories

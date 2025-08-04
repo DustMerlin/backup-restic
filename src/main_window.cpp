@@ -232,8 +232,9 @@ void MainWindow::setupConnections()
     connect(m_backupButton, &QPushButton::clicked, this, &MainWindow::backupButtonClicked);
     connect(m_restoreButton, &QPushButton::clicked, this, &MainWindow::restoreButtonClicked);
     
-    connect(m_backendComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &MainWindow::backendChanged);
+    // Qt5 compatible connection syntax
+    connect(m_backendComboBox, SIGNAL(currentIndexChanged(int)),
+            this, SLOT(backendChanged(int)));
     
     connect(m_applySettingsButton, &QPushButton::clicked, this, &MainWindow::updateBackendParameters);
     
