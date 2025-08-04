@@ -15,6 +15,7 @@ make
 if [ $? -eq 0 ]; then
     echo "Build successful!"
     echo "Run the application with: ./BackupRestoreApp"
+    ./BackupRestoreApp
 else
     echo "Build failed!"
     exit 1

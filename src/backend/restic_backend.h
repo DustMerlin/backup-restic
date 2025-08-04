@@ -29,6 +29,9 @@ private:
     
     BackupResult executeCommand(const QStringList& arguments, const QString& workingDir = QString());
     void setupEnvironment(QProcess& process);
+    
+signals:
+    void passwordRequired();
 };
 
 #endif // RESTIC_BACKEND_H

@@ -1,9 +1,11 @@
 #include "backup_service.h"
+#include "database_manager.h"
 #include <QDebug>
 
 BackupService::BackupService(QObject *parent)
     : QObject(parent)
     , m_activeBackend(nullptr)
+    , m_databaseManager(new DatabaseManager(this))
 {
 }
 
@@ -48,6 +50,25 @@ void BackupService::initializeBackend(const QMap<QString, QString>& params)
     }
 }
 
+bool BackupService::initializeDatabase()
+{
+    return m_databaseManager->initialize();
+}
+
+QList<BackupRecord> BackupService::getBackupRecords() const
+{
+    return m_databaseManager->getAllBackupRecords();
+}
+
+bool BackupService::addBackupRecord(const BackupRecord& record)
+{
+    bool result = m_databaseManager->addBackupRecord(record);
+    if (result) {
+        emit backupRecordsUpdated();
+    }
+    return result;
+}
+
 void BackupService::createBackup(const QString& sourcePath, const QString& destination)
 {
     if (!m_activeBackend) {
@@ -60,6 +81,20 @@ void BackupService::createBackup(const QString& sourcePath, const QString& desti
     
     BackupResult result = m_activeBackend->createBackup(sourcePath, destination);
     emit operationCompleted(result);
+    
+    // If backup was successful, add record to database
+    if (result.success) {
+        BackupRecord record;
+        record.sourcePath = sourcePath;
+        record.destinationPath = destination;
+        record.backupType = m_activeBackend->getName();
+        record.backupTime = QDateTime::currentDateTime();
+        record.snapshotId = ""; // Would need to extract from result in a real implementation
+        record.size = 0; // Would need to calculate in a real implementation
+        record.comment = "Backup created successfully";
+        
+        addBackupRecord(record);
+    }
 }
 
 void BackupService::restoreBackup(const QString& backupPath, const QString& destinationPath)
@@ -101,5 +136,16 @@ void BackupService::deleteBackup(const QString& backupId)
     }
     
     BackupResult result = m_activeBackend->deleteBackup(backupId);
+    emit operationCompleted(result);
+}
+
+// This slot would be called when a password is required
+void BackupService::handlePasswordRequired()
+{
+    // In a more complete implementation, we would show a password dialog here
+    // For now, we just emit a message to inform the user
+    BackupResult result;
+    result.success = false;
+    result.message = "Password required for repository. Please set password in Settings tab and try again.";
     emit operationCompleted(result);
 }

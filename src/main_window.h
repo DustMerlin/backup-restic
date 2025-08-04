@@ -6,6 +6,7 @@
 #include <QSharedPointer>
 
 #include "interfaces/backup_backend.h"
+#include "core/database_manager.h"
 
 QT_BEGIN_NAMESPACE
 class QAction;
@@ -22,6 +23,8 @@ class QFormLayout;
 class QVBoxLayout;
 class QHBoxLayout;
 class QTabWidget;
+class QTableWidget;
+class QTableWidgetItem;
 QT_END_NAMESPACE
 
 class BackupService;
@@ -44,6 +47,10 @@ private slots:
     void backendChanged(int index);
     void operationCompleted(const BackupResult& result);
     void showAbout();
+    void refreshBackupRecords();
+    void restoreSelectedBackup();
+    void handlePasswordRequest();
+    void refreshResticSnapshots();
 
 private:
     void createMenus();
@@ -53,6 +60,8 @@ private:
     void setupLayout();
     void setupConnections();
     void updateBackendParameters();
+    void loadBackupRecords();
+    void displayResticSnapshots(const QString& output);
     
     // Menu actions
     QAction *m_exitAction;
@@ -74,6 +83,8 @@ private:
     QPushButton *m_selectSourceButton;
     QPushButton *m_selectDestinationButton;
     QPushButton *m_backupButton;
+    QPushButton *m_refreshSnapshotsButton;
+    QTableWidget *m_snapshotsTable;
     
     // Restore tab widgets
     QLineEdit *m_backupPathEdit;
@@ -81,6 +92,9 @@ private:
     QPushButton *m_selectBackupButton;
     QPushButton *m_selectRestoreButton;
     QPushButton *m_restoreButton;
+    QTableWidget *m_backupRecordsTable;
+    QPushButton *m_refreshRecordsButton;
+    QPushButton *m_restoreSelectedButton;
     
     // Settings tab widgets
     QComboBox *m_backendComboBox;

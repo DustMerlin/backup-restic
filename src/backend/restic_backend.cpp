@@ -18,8 +18,15 @@ void ResticBackend::initialize(const QMap<QString, QString>& params)
 {
     m_params = params;
     m_resticPath = params.value("resticPath", "restic");
-    m_repositoryPath = params.value("repositoryPath");
+    // 如果没有提供仓库路径，则使用默认路径
+    m_repositoryPath = params.value("repositoryPath", "/tmp/restic-repo");
     m_password = params.value("password");
+    
+    // 确保仓库目录存在
+    QDir repoDir(m_repositoryPath);
+    if (!repoDir.exists()) {
+        repoDir.mkpath(".");
+    }
 }
 
 QString ResticBackend::getName() const
@@ -29,53 +36,124 @@ QString ResticBackend::getName() const
 
 BackupResult ResticBackend::createBackup(const QString& sourcePath, const QString& destination)
 {
-    Q_UNUSED(destination) // Restic uses repository instead of destination
+    // 如果提供了目标路径，则使用它作为仓库路径，否则使用已配置的仓库路径
+    QString repoPath = !destination.isEmpty() ? destination : m_repositoryPath;
     
-    // Make sure repository is initialized
+    // 确保仓库目录存在
+    QDir repoDir(repoPath);
+    if (!repoDir.exists()) {
+        repoDir.mkpath(".");
+    }
+    
+    // 初始化仓库
     QStringList initArgs;
-    initArgs << "init";
+    initArgs << "--repo" << repoPath << "init";
     
     BackupResult initResult = executeCommand(initArgs);
-    if (!initResult.success && !initResult.message.contains("already initialized")) {
+    
+    // 检查是否因为仓库已存在而导致的"失败"
+    bool repoAlreadyExists = !initResult.success && 
+                            (initResult.message.contains("config file already exists", Qt::CaseInsensitive) ||
+                             initResult.message.contains("already initialized", Qt::CaseInsensitive));
+    
+    // 如果初始化失败且提示需要密码，则发出信号
+    if (!initResult.success && 
+        !repoAlreadyExists && 
+        initResult.message.contains("password", Qt::CaseInsensitive)) {
+        emit passwordRequired();
+    }
+    
+    // 如果仓库已经存在，这不是错误情况，继续执行备份
+    if (!initResult.success && !repoAlreadyExists) {
         return initResult;
     }
     
-    // Perform backup
+    // 执行备份
     QStringList args;
-    args << "backup" << sourcePath;
+    args << "--repo" << repoPath << "backup" << sourcePath;
     
     return executeCommand(args);
 }
 
 BackupResult ResticBackend::restoreBackup(const QString& backupPath, const QString& destinationPath)
 {
+    // backupPath 应该是快照ID，destinationPath是恢复目标
     QStringList args;
-    args << "restore" << backupPath << "--target" << destinationPath;
+    args << "--repo" << m_repositoryPath << "restore" << backupPath << "--target" << destinationPath;
     
-    return executeCommand(args);
+    BackupResult result = executeCommand(args);
+    
+    // 如果恢复失败且提示需要密码，则发出信号
+    if (!result.success && result.message.contains("password", Qt::CaseInsensitive)) {
+        emit passwordRequired();
+    }
+    
+    return result;
 }
 
 BackupResult ResticBackend::listBackups(const QString& repositoryPath)
 {
-    Q_UNUSED(repositoryPath)
+    QString repoPath = !repositoryPath.isEmpty() ? repositoryPath : m_repositoryPath;
     
     QStringList args;
-    args << "snapshots" << "--json";
+    args << "--repo" << repoPath << "snapshots" << "--json";
     
-    return executeCommand(args);
+    BackupResult result = executeCommand(args);
+    
+    // 如果列出备份失败且提示需要密码，则发出信号
+    if (!result.success && result.message.contains("password", Qt::CaseInsensitive)) {
+        emit passwordRequired();
+    }
+    
+    return result;
 }
 
 BackupResult ResticBackend::deleteBackup(const QString& backupId)
 {
     QStringList args;
-    args << "forget" << backupId << "--prune";
+    args << "--repo" << m_repositoryPath << "forget" << backupId << "--prune";
     
-    return executeCommand(args);
+    BackupResult result = executeCommand(args);
+    
+    // 如果删除备份失败且提示需要密码，则发出信号
+    if (!result.success && result.message.contains("password", Qt::CaseInsensitive)) {
+        emit passwordRequired();
+    }
+    
+    return result;
 }
 
 BackupResult ResticBackend::executeCommand(const QStringList& arguments, const QString& workingDir)
 {
     BackupResult result;
+    
+    // 检查命令是否需要仓库路径
+    bool requiresRepository = true;
+    if (!arguments.isEmpty()) {
+        QString command = arguments.first();
+        // 这些命令不需要仓库路径
+        if (command == "version" || command == "generate" || command == "help" || command == "--help") {
+            requiresRepository = false;
+        }
+    }
+    
+    // 检查参数中是否已提供仓库路径
+    bool hasRepoArg = false;
+    for (int i = 0; i < arguments.size() - 1; ++i) {
+        QString arg = arguments.at(i);
+        if (arg == "-r" || arg == "--repo" || arg == "--repository-file") {
+            hasRepoArg = true;
+            break;
+        }
+    }
+    
+    // 如果命令需要仓库但未提供且未设置默认仓库路径
+    if (requiresRepository && !hasRepoArg && m_repositoryPath.isEmpty()) {
+        result.success = false;
+        result.message = "Fatal: Please specify repository location (-r or --repository-file)\n"
+                         "Configure the repository path in the Settings tab.";
+        return result;
+    }
     
     QProcess process;
     setupEnvironment(process);
@@ -84,17 +162,9 @@ BackupResult ResticBackend::executeCommand(const QStringList& arguments, const Q
         process.setWorkingDirectory(workingDir);
     }
     
-    QStringList args = arguments;
+    qDebug() << "Executing:" << m_resticPath << arguments;
     
-    // Add repository argument if not already present and we have a repository path
-    if (!m_repositoryPath.isEmpty() && !arguments.contains("-r") && !arguments.contains("--repo")) {
-        args.prepend("--repo");
-        args.insert(1, m_repositoryPath);
-    }
-    
-    qDebug() << "Executing:" << m_resticPath << args;
-    
-    process.start(m_resticPath, args);
+    process.start(m_resticPath, arguments);
     process.waitForFinished(-1);
     
     result.output = process.readAllStandardOutput();
@@ -122,3 +192,4 @@ void ResticBackend::setupEnvironment(QProcess& process)
     
     process.setProcessEnvironment(env);
 }
+

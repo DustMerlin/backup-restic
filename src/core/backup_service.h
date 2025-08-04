@@ -2,6 +2,7 @@
 #define BACKUP_SERVICE_H
 
 #include "../interfaces/backup_backend.h"
+#include "database_manager.h"
 #include <QObject>
 #include <QMap>
 #include <QSharedPointer>
@@ -45,6 +46,25 @@ public:
      * @param params Configuration parameters
      */
     void initializeBackend(const QMap<QString, QString>& params);
+    
+    /**
+     * @brief Initialize the database
+     * @return true if successful, false otherwise
+     */
+    bool initializeDatabase();
+    
+    /**
+     * @brief Get all backup records from database
+     * @return QList of backup records
+     */
+    QList<BackupRecord> getBackupRecords() const;
+    
+    /**
+     * @brief Add a backup record to the database
+     * @param record Backup record to add
+     * @return true if successful, false otherwise
+     */
+    bool addBackupRecord(const BackupRecord& record);
 
 public slots:
     /**
@@ -72,6 +92,11 @@ public slots:
      * @param backupId ID of the backup to delete
      */
     void deleteBackup(const QString& backupId);
+    
+    /**
+     * @brief Handle password required signal from backend
+     */
+    void handlePasswordRequired();
 
 signals:
     /**
@@ -86,10 +111,21 @@ signals:
      * @param result Result of the operation
      */
     void operationCompleted(const BackupResult& result);
+    
+    /**
+     * @brief Signal emitted when backup records are updated
+     */
+    void backupRecordsUpdated();
+    
+    /**
+     * @brief Signal emitted when a password is required
+     */
+    void passwordRequested();
 
 private:
     QMap<QString, QSharedPointer<BackupBackend>> m_backends;
     BackupBackend* m_activeBackend;
+    DatabaseManager* m_databaseManager;
 };
 
 #endif // BACKUP_SERVICE_H

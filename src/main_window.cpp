@@ -24,6 +24,9 @@
 #include <QMessageBox>
 #include <QDateTime>
 #include <QSettings>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QHeaderView>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -38,6 +41,12 @@ MainWindow::MainWindow(QWidget *parent)
     
     // Set default backend
     m_backupService->setBackend("Restic");
+    
+    // Initialize database
+    if (!m_backupService->initializeDatabase()) {
+        QMessageBox::warning(this, tr("Database Error"), 
+                            tr("Failed to initialize database. Backup records will not be saved."));
+    }
     
     createMenus();
     createToolBars();
@@ -126,6 +135,18 @@ void MainWindow::createWidgets()
     m_selectBackupButton = new QPushButton(tr("Browse..."));
     m_selectRestoreButton = new QPushButton(tr("Browse..."));
     m_restoreButton = new QPushButton(tr("Restore Backup"));
+    
+    // Backup records table
+    m_backupRecordsTable = new QTableWidget(0, 6);
+    m_backupRecordsTable->setHorizontalHeaderLabels(
+        QStringList() << tr("ID") << tr("Source") << tr("Destination") 
+                     << tr("Date") << tr("Type") << tr("Comment"));
+    m_backupRecordsTable->horizontalHeader()->setStretchLastSection(true);
+    m_backupRecordsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_backupRecordsTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    
+    m_refreshRecordsButton = new QPushButton(tr("Refresh"));
+    m_restoreSelectedButton = new QPushButton(tr("Restore Selected"));
     
     // Settings tab
     QWidget *settingsTab = new QWidget();
@@ -240,6 +261,15 @@ void MainWindow::setupConnections()
     
     connect(m_backupService.data(), &BackupService::operationCompleted,
             this, &MainWindow::operationCompleted);
+            
+    connect(m_refreshRecordsButton, &QPushButton::clicked, this, &MainWindow::refreshBackupRecords);
+    connect(m_restoreSelectedButton, &QPushButton::clicked, this, &MainWindow::restoreSelectedBackup);
+    
+    connect(m_backupService.data(), &BackupService::backupRecordsUpdated,
+            this, &MainWindow::loadBackupRecords);
+            
+    connect(m_backupService.data(), &BackupService::passwordRequested,
+            this, &MainWindow::handlePasswordRequest);
 }
 
 void MainWindow::backupButtonClicked()
@@ -350,6 +380,9 @@ void MainWindow::operationCompleted(const BackupResult& result)
     if (!result.output.isEmpty()) {
         m_logOutput->append(QString("Output: %1").arg(result.output));
     }
+    
+    // Refresh backup records after operations
+    loadBackupRecords();
 }
 
 void MainWindow::showAbout()
@@ -359,4 +392,84 @@ void MainWindow::showAbout()
                           "<p>This application provides a graphical interface for backup and restore operations.</p>"
                           "<p>It uses modular backend design allowing different backup tools to be used, "
                           "with RESTIC as the default implementation.</p>"));
+}
+
+void MainWindow::refreshBackupRecords()
+{
+    loadBackupRecords();
+}
+
+void MainWindow::restoreSelectedBackup()
+{
+    QList<QTableWidgetItem*> selectedItems = m_backupRecordsTable->selectedItems();
+    if (selectedItems.isEmpty()) {
+        QMessageBox::warning(this, tr("No Selection"), 
+                             tr("Please select a backup record to restore."));
+        return;
+    }
+    
+    int row = selectedItems.first()->row();
+    QString sourcePath = m_backupRecordsTable->item(row, 1)->text();
+    QString backupType = m_backupRecordsTable->item(row, 4)->text();
+    
+    QString destinationPath = QFileDialog::getExistingDirectory(this, tr("Select Destination Directory"));
+    if (destinationPath.isEmpty()) {
+        return;
+    }
+    
+    m_restoreSelectedButton->setEnabled(false);
+    m_statusBar->showMessage(tr("Restoring backup..."));
+    m_progressBar->setVisible(true);
+    m_progressBar->setRange(0, 0); // Indeterminate progress
+    
+    // For now, we'll just use the source path as the backup identifier
+    // In a real implementation, this would be the snapshot ID or other identifier
+    m_backupService->restoreBackup(sourcePath, destinationPath);
+}
+
+void MainWindow::loadBackupRecords()
+{
+    QList<BackupRecord> records = m_backupService->getBackupRecords();
+    
+    m_backupRecordsTable->setRowCount(records.size());
+    
+    for (int i = 0; i < records.size(); ++i) {
+        const BackupRecord& record = records[i];
+        
+        QTableWidgetItem *idItem = new QTableWidgetItem(QString::number(record.id));
+        idItem->setFlags(idItem->flags() & ~Qt::ItemIsEditable);
+        
+        QTableWidgetItem *sourceItem = new QTableWidgetItem(record.sourcePath);
+        sourceItem->setFlags(sourceItem->flags() & ~Qt::ItemIsEditable);
+        
+        QTableWidgetItem *destItem = new QTableWidgetItem(record.destinationPath);
+        destItem->setFlags(destItem->flags() & ~Qt::ItemIsEditable);
+        
+        QTableWidgetItem *dateItem = new QTableWidgetItem(record.backupTime.toString("yyyy-MM-dd hh:mm:ss"));
+        dateItem->setFlags(dateItem->flags() & ~Qt::ItemIsEditable);
+        
+        QTableWidgetItem *typeItem = new QTableWidgetItem(record.backupType);
+        typeItem->setFlags(typeItem->flags() & ~Qt::ItemIsEditable);
+        
+        QTableWidgetItem *commentItem = new QTableWidgetItem(record.comment);
+        commentItem->setFlags(commentItem->flags() & ~Qt::ItemIsEditable);
+        
+        m_backupRecordsTable->setItem(i, 0, idItem);
+        m_backupRecordsTable->setItem(i, 1, sourceItem);
+        m_backupRecordsTable->setItem(i, 2, destItem);
+        m_backupRecordsTable->setItem(i, 3, dateItem);
+        m_backupRecordsTable->setItem(i, 4, typeItem);
+        m_backupRecordsTable->setItem(i, 5, commentItem);
+    }
+    
+    m_backupRecordsTable->resizeColumnsToContents();
+}
+
+void MainWindow::handlePasswordRequest()
+{
+    // In a complete implementation, we would show a password dialog
+    // For now, we just inform the user to use the Settings tab
+    QMessageBox::information(this, tr("Password Required"), 
+                            tr("A password is required for this repository. "
+                               "Please enter the password in the Settings tab and try again."));
 }
