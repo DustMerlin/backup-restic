@@ -27,6 +27,9 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QHeaderView>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -148,6 +151,15 @@ void MainWindow::createWidgets()
     m_refreshRecordsButton = new QPushButton(tr("Refresh"));
     m_restoreSelectedButton = new QPushButton(tr("Restore Selected"));
     
+    // Restic snapshots table
+    m_resticSnapshotsTable = new QTableWidget(0, 5);
+    m_resticSnapshotsTable->setHorizontalHeaderLabels(
+        QStringList() << tr("Snapshot ID") << tr("Time") << tr("Paths") 
+                     << tr("Hostname") << tr("Tags"));
+    m_resticSnapshotsTable->horizontalHeader()->setStretchLastSection(true);
+    m_resticSnapshotsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_resticSnapshotsTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    
     // Settings tab
     QWidget *settingsTab = new QWidget();
     
@@ -176,7 +188,6 @@ void MainWindow::setupLayout()
     }
     
     QFormLayout *backupLayout = new QFormLayout();
-    backupLayout->addRow(tr("Source Path:"), m_sourcePathEdit);
     QHBoxLayout *sourceLayout = new QHBoxLayout();
     sourceLayout->addWidget(m_sourcePathEdit);
     sourceLayout->addWidget(m_selectSourceButton);
@@ -197,6 +208,7 @@ void MainWindow::setupLayout()
         m_tabWidget->addTab(restoreTab, tr("Restore"));
     }
     
+    // Layout for direct restore
     QFormLayout *restoreLayout = new QFormLayout();
     QHBoxLayout *backupPathLayout = new QHBoxLayout();
     backupPathLayout->addWidget(m_backupPathEdit);
@@ -209,7 +221,36 @@ void MainWindow::setupLayout()
     restoreLayout->addRow(tr("Restore Path:"), restorePathLayout);
     
     restoreLayout->addRow(m_restoreButton);
-    restoreTab->setLayout(restoreLayout);
+    
+    // Layout for restore from records
+    QVBoxLayout *recordsLayout = new QVBoxLayout();
+    recordsLayout->addWidget(new QLabel(tr("Backup Records:")));
+    recordsLayout->addWidget(m_backupRecordsTable);
+    
+    QHBoxLayout *recordsButtonLayout = new QHBoxLayout();
+    recordsButtonLayout->addWidget(m_refreshRecordsButton);
+    recordsButtonLayout->addWidget(m_restoreSelectedButton);
+    recordsButtonLayout->addStretch();
+    recordsLayout->addLayout(recordsButtonLayout);
+    
+    // Add a section for Restic snapshots
+    recordsLayout->addWidget(new QLabel(tr("Restic Snapshots:")));
+    recordsLayout->addWidget(m_resticSnapshotsTable);
+    
+    QPushButton *refreshSnapshotsButton = new QPushButton(tr("Refresh Snapshots"));
+    
+    QHBoxLayout *snapshotsButtonLayout = new QHBoxLayout();
+    snapshotsButtonLayout->addWidget(refreshSnapshotsButton);
+    snapshotsButtonLayout->addStretch();
+    recordsLayout->addLayout(snapshotsButtonLayout);
+    
+    // Combine layouts
+    QVBoxLayout *restoreTabLayout = new QVBoxLayout();
+    restoreTabLayout->addLayout(restoreLayout);
+    restoreTabLayout->addSpacing(20);
+    restoreTabLayout->addWidget(new QLabel(tr("Or restore from backup records:")));
+    restoreTabLayout->addLayout(recordsLayout);
+    restoreTab->setLayout(restoreTabLayout);
     
     // Settings tab layout
     QWidget *settingsTab = m_tabWidget->widget(2);
@@ -240,6 +281,9 @@ void MainWindow::setupLayout()
     centralWidget->setLayout(mainLayout);
     
     setCentralWidget(centralWidget);
+    
+    // Connect the refresh snapshots button
+    connect(refreshSnapshotsButton, &QPushButton::clicked, this, &MainWindow::refreshResticSnapshots);
 }
 
 void MainWindow::setupConnections()
@@ -379,6 +423,12 @@ void MainWindow::operationCompleted(const BackupResult& result)
     
     if (!result.output.isEmpty()) {
         m_logOutput->append(QString("Output: %1").arg(result.output));
+        
+        // Check if this is a snapshots list operation
+        if (result.output.startsWith("[") || result.output.contains("\"id\"")) {
+            // This looks like JSON output from restic snapshots command
+            loadResticSnapshots(result.output);
+        }
     }
     
     // Refresh backup records after operations
@@ -425,6 +475,86 @@ void MainWindow::restoreSelectedBackup()
     // For now, we'll just use the source path as the backup identifier
     // In a real implementation, this would be the snapshot ID or other identifier
     m_backupService->restoreBackup(sourcePath, destinationPath);
+}
+
+void MainWindow::refreshResticSnapshots()
+{
+    if (!m_backupService->getActiveBackend()) {
+        QMessageBox::warning(this, tr("No Backend"), 
+                            tr("No active backend selected."));
+        return;
+    }
+    
+    m_statusBar->showMessage(tr("Refreshing snapshots..."));
+    m_backupService->listBackups(m_repositoryPathEdit->text());
+}
+
+void MainWindow::loadResticSnapshots(const QString& output)
+{
+    // Clear the table
+    m_resticSnapshotsTable->setRowCount(0);
+    
+    // Parse JSON output from restic snapshots --json
+    QJsonDocument doc = QJsonDocument::fromJson(output.toUtf8());
+    if (!doc.isArray()) {
+        return;
+    }
+    
+    QJsonArray snapshots = doc.array();
+    m_resticSnapshotsTable->setRowCount(snapshots.size());
+    
+    for (int i = 0; i < snapshots.size(); ++i) {
+        QJsonObject snapshot = snapshots[i].toObject();
+        
+        QString id = snapshot["id"].toString();
+        QString time = snapshot["time"].toString();
+        QString hostname = snapshot["hostname"].toString();
+        
+        // Format the time string to be more readable
+        QDateTime dateTime = QDateTime::fromString(time, Qt::ISODate);
+        QString formattedTime = dateTime.toString("yyyy-MM-dd hh:mm:ss");
+        
+        // Get paths
+        QJsonArray pathsArray = snapshot["paths"].toArray();
+        QStringList paths;
+        for (const QJsonValue& pathValue : pathsArray) {
+            paths.append(pathValue.toString());
+        }
+        QString pathsString = paths.join(", ");
+        
+        // Get tags
+        QJsonArray tagsArray = snapshot["tags"].toArray();
+        QStringList tags;
+        for (const QJsonValue& tagValue : tagsArray) {
+            tags.append(tagValue.toString());
+        }
+        QString tagsString = tags.join(", ");
+        
+        // Create table items
+        QTableWidgetItem *idItem = new QTableWidgetItem(id.left(8)); // Show only first 8 chars
+        idItem->setFlags(idItem->flags() & ~Qt::ItemIsEditable);
+        idItem->setData(Qt::UserRole, id); // Store full ID in user data
+        
+        QTableWidgetItem *timeItem = new QTableWidgetItem(formattedTime);
+        timeItem->setFlags(timeItem->flags() & ~Qt::ItemIsEditable);
+        
+        QTableWidgetItem *pathsItem = new QTableWidgetItem(pathsString);
+        pathsItem->setFlags(pathsItem->flags() & ~Qt::ItemIsEditable);
+        
+        QTableWidgetItem *hostnameItem = new QTableWidgetItem(hostname);
+        hostnameItem->setFlags(hostnameItem->flags() & ~Qt::ItemIsEditable);
+        
+        QTableWidgetItem *tagsItem = new QTableWidgetItem(tagsString);
+        tagsItem->setFlags(tagsItem->flags() & ~Qt::ItemIsEditable);
+        
+        m_resticSnapshotsTable->setItem(i, 0, idItem);
+        m_resticSnapshotsTable->setItem(i, 1, timeItem);
+        m_resticSnapshotsTable->setItem(i, 2, pathsItem);
+        m_resticSnapshotsTable->setItem(i, 3, hostnameItem);
+        m_resticSnapshotsTable->setItem(i, 4, tagsItem);
+    }
+    
+    m_resticSnapshotsTable->resizeColumnsToContents();
 }
 
 void MainWindow::loadBackupRecords()

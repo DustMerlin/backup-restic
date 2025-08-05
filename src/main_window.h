@@ -61,7 +61,7 @@ private:
     void setupConnections();
     void updateBackendParameters();
     void loadBackupRecords();
-    void displayResticSnapshots(const QString& output);
+    void loadResticSnapshots(const QString& output);
     
     // Menu actions
     QAction *m_exitAction;
@@ -83,8 +83,6 @@ private:
     QPushButton *m_selectSourceButton;
     QPushButton *m_selectDestinationButton;
     QPushButton *m_backupButton;
-    QPushButton *m_refreshSnapshotsButton;
-    QTableWidget *m_snapshotsTable;
     
     // Restore tab widgets
     QLineEdit *m_backupPathEdit;
@@ -95,6 +93,7 @@ private:
     QTableWidget *m_backupRecordsTable;
     QPushButton *m_refreshRecordsButton;
     QPushButton *m_restoreSelectedButton;
+    QTableWidget *m_resticSnapshotsTable;  // 新增：用于显示Restic快照
     
     // Settings tab widgets
     QComboBox *m_backendComboBox;
